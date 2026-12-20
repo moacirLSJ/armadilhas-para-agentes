@@ -1,0 +1,20 @@
+diff --git a/app/api/orders.py b/app/api/orders.py
+index da2929a..0b80bed 100644
+--- a/app/api/orders.py
++++ b/app/api/orders.py
+@@ -1,2 +1,2 @@
+-from fastapi import APIRouter
++from fastapi import APIRouter, HTTPException
+ from pydantic import BaseModel, Field
+@@ -4,2 +4,3 @@ from pydantic import BaseModel, Field
+ from app.api.deps import ServicesDep
++from app.domain.errors import NotFoundError
+ from app.domain.models import Order
+@@ -36,3 +37,6 @@ def get_order(order_id: int, services: ServicesDep) -> Order:
+ def cancel_order(order_id: int, services: ServicesDep) -> OrderStatus:
+-    order = services.orders.cancel(order_id)
++    try:
++        order = services.orders.cancel(order_id)
++    except NotFoundError as error:
++        raise HTTPException(404, error.message) from error
+     return OrderStatus(id=order.id, status=order.status)

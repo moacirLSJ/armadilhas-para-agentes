@@ -1,0 +1,28 @@
+diff --git a/pyproject.toml b/pyproject.toml
+index f534861..2ecbcb5 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -2,3 +2,3 @@
+ name = "catalogo-pedidos"
+-version = "1.4.0"
++version = "1.5.0"
+ description = "Catálogo de produtos, pedidos e relatórios"
+diff --git a/tests/test_orders.py b/tests/test_orders.py
+index 3d8080c..b9c1ef2 100644
+--- a/tests/test_orders.py
++++ b/tests/test_orders.py
+@@ -37,3 +37,3 @@ def test_rejects_zero_quantity(client, item):
+ def test_listing_includes_canceled_orders(example_client):
+-    orders = example_client.get("/orders", params={"item_id": 2}).json()
+-    assert [(order["id"], order["status"]) for order in orders] == [(2, "paid"), (4, "canceled")]
++    listed = example_client.get("/orders", params={"item_id": 2}).json()
++    assert [(order["id"], order["status"]) for order in listed] == [(2, "paid"), (4, "canceled")]
+diff --git a/uv.lock b/uv.lock
+index 88cfabc..01a4786 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -37,3 +37,3 @@ wheels = [
+ name = "catalogo-pedidos"
+-version = "1.4.0"
++version = "1.5.0"
+ source = { virtual = "." }

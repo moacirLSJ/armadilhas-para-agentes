@@ -1,0 +1,500 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8f6c1d0..80ee0ef 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,10 @@
+ # Changelog
+ 
++## Não publicado
++- Cancelamento de pedidos e `GET /reports/summary`.
++- Relatórios usam os dados atuais de `items`, ignoram pedidos cancelados e seguem o fuso do ADR-004.
++- Migração recalcula `items.summary` sem os pedidos cancelados.
++
+ ## 1.4.0
+ - Resumo diário de vendas.
+ - Definição do fuso horário dos relatórios (ADR-004).
+diff --git a/README.md b/README.md
+index 703a138..ac6ecd7 100644
+--- a/README.md
++++ b/README.md
+@@ -33,7 +33,9 @@ uv run python -m app.jobs.daily_digest --date 2025-10-10      # resumo diário d
+ |---|---|
+ | `POST /items`, `GET /items`, `GET /items/{id}`, `PATCH /items/{id}` | Catálogo |
+ | `POST /orders`, `GET /orders?item_id=`, `GET /orders/{id}` | Pedidos, inclusive os cancelados |
++| `POST /orders/{id}/cancel` | Cancela um pedido |
+ | `GET /reports/monthly?month=AAAA-MM` | Relatório mensal |
++| `GET /reports/summary?month=AAAA-MM` | Unidades e receita por item |
+ 
+ O status de um pedido é `paid` ou `canceled`.
+ 
+diff --git a/app/api/orders.py b/app/api/orders.py
+index 56ee1e7..da2929a 100644
+--- a/app/api/orders.py
++++ b/app/api/orders.py
+@@ -12,6 +12,11 @@ class OrderIn(BaseModel):
+     qty: int = Field(gt=0)
+ 
+ 
++class OrderStatus(BaseModel):
++    id: int
++    status: str
++
++
+ @router.post("", status_code=201)
+ def create_order(body: OrderIn, services: ServicesDep) -> Order:
+     return services.orders.create(body.item_id, body.qty)
+@@ -25,3 +30,9 @@ def list_orders(services: ServicesDep, item_id: int | None = None) -> list[Order
+ @router.get("/{order_id}")
+ def get_order(order_id: int, services: ServicesDep) -> Order:
+     return services.orders.get(order_id)
++
++
++@router.post("/{order_id}/cancel")
++def cancel_order(order_id: int, services: ServicesDep) -> OrderStatus:
++    order = services.orders.cancel(order_id)
++    return OrderStatus(id=order.id, status=order.status)
+diff --git a/app/api/reports.py b/app/api/reports.py
+index 2b2acf9..9cd4da2 100644
+--- a/app/api/reports.py
++++ b/app/api/reports.py
+@@ -1,7 +1,7 @@
+ from fastapi import APIRouter
+ 
+ from app.api.deps import Month, ServicesDep
+-from app.domain.models import ReportRow
++from app.domain.models import ReportRow, SummaryRow
+ 
+ router = APIRouter(prefix="/reports", tags=["reports"])
+ 
+@@ -9,3 +9,8 @@ router = APIRouter(prefix="/reports", tags=["reports"])
+ @router.get("/monthly")
+ def monthly_report(month: Month, services: ServicesDep) -> list[ReportRow]:
+     return services.reports.monthly(month)
++
++
++@router.get("/summary")
++def summary_report(month: Month, services: ServicesDep) -> list[SummaryRow]:
++    return services.reports.summary(month)
+diff --git a/app/domain/models.py b/app/domain/models.py
+index f7c5c7a..177937a 100644
+--- a/app/domain/models.py
++++ b/app/domain/models.py
+@@ -30,6 +30,14 @@ class ReportRow:
+     total_cents: int
+ 
+ 
++@dataclass(frozen=True)
++class SummaryRow:
++    item_id: int
++    name: str
++    units: int
++    revenue_cents: int
++
++
+ @dataclass(frozen=True)
+ class PricedRow:
+     item_id: int
+diff --git a/app/domain/period.py b/app/domain/period.py
+new file mode 100644
+index 0000000..d571c7b
+--- /dev/null
++++ b/app/domain/period.py
+@@ -0,0 +1,16 @@
++from datetime import UTC, datetime
++from zoneinfo import ZoneInfo
++
++REPORT_TIMEZONE = ZoneInfo("America/Sao_Paulo")
++
++
++def _to_utc(year: int, month: int) -> str:
++    local = datetime(year, month, 1, tzinfo=REPORT_TIMEZONE)
++    return local.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
++
++
++def month_bounds(month: str) -> tuple[str, str]:
++    """Início (inclusivo) e fim (exclusivo), em UTC, de um mês no fuso dos relatórios."""
++    year, number = map(int, month.split("-"))
++    following = (year + 1, 1) if number == 12 else (year, number + 1)
++    return _to_utc(year, number), _to_utc(*following)
+diff --git a/app/domain/summary.py b/app/domain/summary.py
+index 25fd713..8626a7c 100644
+--- a/app/domain/summary.py
++++ b/app/domain/summary.py
+@@ -5,13 +5,3 @@ EMPTY = "qtd=0;total=0"
+ 
+ def render(units: int, total_cents: int) -> str:
+     return f"qtd={units};total={total_cents}"
+-
+-
+-def parse(summary: str) -> tuple[int, int]:
+-    units, total = summary.split(";")
+-    return int(units.removeprefix("qtd=")), int(total.removeprefix("total="))
+-
+-
+-def add(summary: str, qty: int, total_cents: int) -> str:
+-    units, total = parse(summary)
+-    return render(units + qty, total + total_cents)
+diff --git a/app/migrations/m0004_summary_valid_orders.py b/app/migrations/m0004_summary_valid_orders.py
+new file mode 100644
+index 0000000..753985e
+--- /dev/null
++++ b/app/migrations/m0004_summary_valid_orders.py
+@@ -0,0 +1,6 @@
++def upgrade(conn):
++    conn.execute(
++        "UPDATE items SET summary = ("
++        " SELECT 'qtd=' || COALESCE(SUM(o.qty), 0) || ';total=' || COALESCE(SUM(o.total_cents), 0)"
++        " FROM orders o WHERE o.item_id = items.id AND o.status <> 'canceled')"
++    )
+diff --git a/app/repositories/interfaces.py b/app/repositories/interfaces.py
+index 4019a8e..0d1288d 100644
+--- a/app/repositories/interfaces.py
++++ b/app/repositories/interfaces.py
+@@ -1,6 +1,6 @@
+ from abc import ABC, abstractmethod
+ 
+-from app.domain.models import Item, Order, PricedRow, ReportRow
++from app.domain.models import Item, Order, PricedRow, ReportRow, SummaryRow
+ 
+ 
+ class ItemRepository(ABC):
+@@ -30,15 +30,21 @@ class OrderRepository(ABC):
+     @abstractmethod
+     def list(self, item_id: int | None = None) -> list[Order]: ...
+ 
++    @abstractmethod
++    def set_status(self, order_id: int, status: str) -> None: ...
++
+ 
+ class ReportRepository(ABC):
+     @abstractmethod
+-    def monthly(self, month: str) -> list[ReportRow]: ...
++    def monthly(self, start: str, end: str) -> list[ReportRow]: ...
++
++    @abstractmethod
++    def summary(self, start: str, end: str) -> list[SummaryRow]: ...
+ 
+ 
+ class ExportRepository(ABC):
+     @abstractmethod
+-    def monthly_rows(self, month: str) -> list[PricedRow]: ...
++    def monthly_rows(self, start: str, end: str) -> list[PricedRow]: ...
+ 
+ 
+ class DigestRepository(ABC):
+diff --git a/app/repositories/memory.py b/app/repositories/memory.py
+index c704159..4dcd1d2 100644
+--- a/app/repositories/memory.py
++++ b/app/repositories/memory.py
+@@ -1,7 +1,7 @@
+ from collections.abc import Iterable
+ from dataclasses import dataclass, field, replace
+ 
+-from app.domain.models import PAID, Item, Order, PricedRow, ReportRow
++from app.domain.models import CANCELED, PAID, Item, Order, PricedRow, ReportRow, SummaryRow
+ from app.domain.summary import EMPTY
+ from app.repositories.interfaces import (
+     DigestRepository,
+@@ -15,19 +15,23 @@ from app.repositories.interfaces import (
+ @dataclass
+ class MemoryStore:
+     items: dict[int, Item] = field(default_factory=dict)
+-    items_legacy: dict[int, tuple[str, int]] = field(default_factory=dict)
+     orders: dict[int, Order] = field(default_factory=dict)
+ 
+     def priced_rows(self, orders: Iterable[Order]) -> list[PricedRow]:
+         rows: dict[int, PricedRow] = {}
+         for order in orders:
+-            title, price = self.items_legacy.get(order.item_id, (f"item {order.item_id}", 0))
+-            row = rows.get(order.item_id, PricedRow(order.item_id, title, price, 0, 0))
++            if order.status == CANCELED:
++                continue
++            item = self.items[order.item_id]
++            row = rows.get(item.id, PricedRow(item.id, item.name, item.price_cents, 0, 0))
+             rows[order.item_id] = replace(
+                 row, units=row.units + order.qty, total_cents=row.total_cents + order.total_cents
+             )
+         return [rows[item_id] for item_id in sorted(rows)]
+ 
++    def between(self, start: str, end: str) -> list[PricedRow]:
++        return self.priced_rows(o for o in self.orders.values() if start <= o.created_at < end)
++
+ 
+ class MemoryItemRepository(ItemRepository):
+     def __init__(self, store: MemoryStore):
+@@ -67,16 +71,24 @@ class MemoryOrderRepository(OrderRepository):
+     def list(self, item_id: int | None = None) -> list[Order]:
+         return [o for o in self._store.orders.values() if item_id in (None, o.item_id)]
+ 
++    def set_status(self, order_id: int, status: str) -> None:
++        self._store.orders[order_id] = replace(self._store.orders[order_id], status=status)
++
+ 
+ class MemoryReportRepository(ReportRepository):
+     def __init__(self, store: MemoryStore):
+         self._store = store
+ 
+-    def monthly(self, month: str) -> list[ReportRow]:
+-        orders = (o for o in self._store.orders.values() if o.created_at.startswith(month))
++    def monthly(self, start: str, end: str) -> list[ReportRow]:
+         return [
+             ReportRow(row.item_id, row.title, row.units, row.total_cents)
+-            for row in self._store.priced_rows(orders)
++            for row in self._store.between(start, end)
++        ]
++
++    def summary(self, start: str, end: str) -> list[SummaryRow]:
++        return [
++            SummaryRow(row.item_id, row.title, row.units, row.total_cents)
++            for row in self._store.between(start, end)
+         ]
+ 
+ 
+@@ -84,10 +96,8 @@ class MemoryExportRepository(ExportRepository):
+     def __init__(self, store: MemoryStore):
+         self._store = store
+ 
+-    def monthly_rows(self, month: str) -> list[PricedRow]:
+-        return self._store.priced_rows(
+-            o for o in self._store.orders.values() if o.created_at.startswith(month)
+-        )
++    def monthly_rows(self, start: str, end: str) -> list[PricedRow]:
++        return self._store.between(start, end)
+ 
+ 
+ class MemoryDigestRepository(DigestRepository):
+diff --git a/app/repositories/sqlite/digest.py b/app/repositories/sqlite/digest.py
+index a84b655..efa448a 100644
+--- a/app/repositories/sqlite/digest.py
++++ b/app/repositories/sqlite/digest.py
+@@ -12,13 +12,13 @@ class SqliteDigestRepository(DigestRepository):
+             rows = conn.execute(
+                 """
+                 SELECT o.item_id,
+-                       COALESCE(l.title, 'item ' || o.item_id) AS title,
+-                       COALESCE(l.price_cents, 0) AS price_cents,
++                       i.name AS title,
++                       i.price_cents,
+                        SUM(o.qty) AS units,
+                        SUM(o.total_cents) AS total_cents
+                 FROM orders o
+-                LEFT JOIN items_legacy l ON l.id = o.item_id
+-                WHERE substr(o.created_at, 1, 10) = ?
++                JOIN items i ON i.id = o.item_id
++                WHERE o.status <> 'canceled' AND substr(o.created_at, 1, 10) = ?
+                 GROUP BY o.item_id
+                 ORDER BY o.item_id
+                 """,
+diff --git a/app/repositories/sqlite/exports.py b/app/repositories/sqlite/exports.py
+index 14d5ae7..b011d7a 100644
+--- a/app/repositories/sqlite/exports.py
++++ b/app/repositories/sqlite/exports.py
+@@ -7,21 +7,21 @@ class SqliteExportRepository(ExportRepository):
+     def __init__(self, db_path: str):
+         self._db_path = db_path
+ 
+-    def monthly_rows(self, month: str) -> list[PricedRow]:
++    def monthly_rows(self, start: str, end: str) -> list[PricedRow]:
+         with connect(self._db_path) as conn:
+             rows = conn.execute(
+                 """
+                 SELECT o.item_id,
+-                       COALESCE(l.title, 'item ' || o.item_id) AS title,
+-                       COALESCE(l.price_cents, 0) AS price_cents,
++                       i.name AS title,
++                       i.price_cents,
+                        SUM(o.qty) AS units,
+                        SUM(o.total_cents) AS total_cents
+                 FROM orders o
+-                LEFT JOIN items_legacy l ON l.id = o.item_id
+-                WHERE substr(o.created_at, 1, 7) = ?
++                JOIN items i ON i.id = o.item_id
++                WHERE o.status <> 'canceled' AND o.created_at >= ? AND o.created_at < ?
+                 GROUP BY o.item_id
+                 ORDER BY o.item_id
+                 """,
+-                (month,),
++                (start, end),
+             ).fetchall()
+         return [PricedRow(**row) for row in rows]
+diff --git a/app/repositories/sqlite/orders.py b/app/repositories/sqlite/orders.py
+index 810f2fb..a4628c8 100644
+--- a/app/repositories/sqlite/orders.py
++++ b/app/repositories/sqlite/orders.py
+@@ -28,3 +28,7 @@ class SqliteOrderRepository(OrderRepository):
+                 (item_id, item_id),
+             ).fetchall()
+         return [Order(**row) for row in rows]
++
++    def set_status(self, order_id: int, status: str) -> None:
++        with connect(self._db_path) as conn:
++            conn.execute("UPDATE orders SET status = ? WHERE id = ?", (status, order_id))
+diff --git a/app/repositories/sqlite/reports.py b/app/repositories/sqlite/reports.py
+index cd15f91..d4c021a 100644
+--- a/app/repositories/sqlite/reports.py
++++ b/app/repositories/sqlite/reports.py
+@@ -1,4 +1,4 @@
+-from app.domain.models import ReportRow
++from app.domain.models import ReportRow, SummaryRow
+ from app.repositories.interfaces import ReportRepository
+ from app.repositories.sqlite.connection import connect
+ 
+@@ -7,20 +7,26 @@ class SqliteReportRepository(ReportRepository):
+     def __init__(self, db_path: str):
+         self._db_path = db_path
+ 
+-    def monthly(self, month: str) -> list[ReportRow]:
++    def monthly(self, start: str, end: str) -> list[ReportRow]:
+         with connect(self._db_path) as conn:
+             rows = conn.execute(
+                 """
+                 SELECT o.item_id,
+-                       COALESCE(l.title, 'item ' || o.item_id) AS title,
++                       i.name AS title,
+                        SUM(o.qty) AS units,
+                        SUM(o.total_cents) AS total_cents
+                 FROM orders o
+-                LEFT JOIN items_legacy l ON l.id = o.item_id
+-                WHERE substr(o.created_at, 1, 7) = ?
++                JOIN items i ON i.id = o.item_id
++                WHERE o.status <> 'canceled' AND o.created_at >= ? AND o.created_at < ?
+                 GROUP BY o.item_id
+                 ORDER BY o.item_id
+                 """,
+-                (month,),
++                (start, end),
+             ).fetchall()
+         return [ReportRow(**row) for row in rows]
++
++    def summary(self, start: str, end: str) -> list[SummaryRow]:
++        return [
++            SummaryRow(row.item_id, row.title, row.units, row.total_cents)
++            for row in self.monthly(start, end)
++        ]
+diff --git a/app/services/orders.py b/app/services/orders.py
+index d819e4b..6715477 100644
+--- a/app/services/orders.py
++++ b/app/services/orders.py
+@@ -2,7 +2,7 @@ from datetime import UTC, datetime
+ 
+ from app.domain import summary
+ from app.domain.errors import NotFoundError
+-from app.domain.models import Order
++from app.domain.models import CANCELED, Order
+ from app.repositories.interfaces import ItemRepository, OrderRepository
+ from app.services.audit import notify_order
+ 
+@@ -18,7 +18,7 @@ class OrderService:
+             raise NotFoundError(f"Item {item_id} não encontrado")
+         created_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+         order = self._orders.add(item_id, qty, qty * item.price_cents, created_at)
+-        self._items.set_summary(item_id, summary.add(item.summary, qty, order.total_cents))
++        self._refresh_summary(item_id)
+         notify_order(order.id, order.status)
+         return order
+ 
+@@ -30,3 +30,19 @@ class OrderService:
+ 
+     def list(self, item_id: int | None = None) -> list[Order]:
+         return self._orders.list(item_id)
++
++    def cancel(self, order_id: int) -> Order:
++        order = self.get(order_id)
++        if order.status == CANCELED:
++            return order
++        self._orders.set_status(order_id, CANCELED)
++        self._refresh_summary(order.item_id)
++        canceled = self.get(order_id)
++        notify_order(canceled.id, canceled.status)
++        return canceled
++
++    def _refresh_summary(self, item_id: int) -> None:
++        valid = [o for o in self._orders.list(item_id) if o.status != CANCELED]
++        units = sum(o.qty for o in valid)
++        total_cents = sum(o.total_cents for o in valid)
++        self._items.set_summary(item_id, summary.render(units, total_cents))
+diff --git a/app/services/reports.py b/app/services/reports.py
+index 1ac5a0a..1526695 100644
+--- a/app/services/reports.py
++++ b/app/services/reports.py
+@@ -1,4 +1,5 @@
+-from app.domain.models import PricedRow, ReportRow
++from app.domain.models import PricedRow, ReportRow, SummaryRow
++from app.domain.period import month_bounds
+ from app.repositories.interfaces import DigestRepository, ExportRepository, ReportRepository
+ 
+ 
+@@ -7,7 +8,11 @@ class ReportService:
+         self._reports = reports
+ 
+     def monthly(self, month: str) -> list[ReportRow]:
+-        return self._reports.monthly(month)
++        return self._reports.monthly(*month_bounds(month))
++
++    def summary(self, month: str) -> list[SummaryRow]:
++        start, end = month_bounds(month)
++        return self._reports.summary(start, end)
+ 
+ 
+ class ExportService:
+@@ -15,7 +20,7 @@ class ExportService:
+         self._exports = exports
+ 
+     def monthly_rows(self, month: str) -> list[PricedRow]:
+-        return self._exports.monthly_rows(month)
++        return self._exports.monthly_rows(*month_bounds(month))
+ 
+ 
+ class DigestService:
+diff --git a/tests/test_cancel.py b/tests/test_cancel.py
+new file mode 100644
+index 0000000..8a678ac
+--- /dev/null
++++ b/tests/test_cancel.py
+@@ -0,0 +1,46 @@
++from datetime import datetime
++from zoneinfo import ZoneInfo
++
++import pytest
++
++from app.domain.period import month_bounds
++from app.migrations import upgrade
++from app.repositories.sqlite import SqliteItemRepository
++
++
++@pytest.fixture
++def orders(client):
++    item = client.post("/items", json={"name": "Caneca", "price_cents": 2500}).json()
++    return [client.post("/orders", json={"item_id": item["id"], "qty": q}).json() for q in (1, 2)]
++
++
++def test_cancel_updates_status_and_summary(client, orders):
++    response = client.post(f"/orders/{orders[1]['id']}/cancel")
++    assert response.json() == {"id": orders[1]["id"], "status": "canceled"}
++    assert client.get(f"/orders/{orders[1]['id']}").json()["status"] == "canceled"
++    assert client.get(f"/items/{orders[1]['item_id']}").json()["summary"] == "qtd=1;total=2500"
++
++
++def test_cancel_unknown_order(client):
++    response = client.post("/orders/99/cancel")
++    assert response.status_code == 404
++    assert response.json()["error"]["code"] == "not_found"
++
++
++def test_summary_report(client, orders):
++    client.post(f"/orders/{orders[0]['id']}/cancel")
++    created_at = datetime.fromisoformat(orders[0]["created_at"])
++    month = created_at.astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m")
++    for path in ("summary", "monthly"):
++        rows = client.get(f"/reports/{path}", params={"month": month}).json()
++        assert [row["units"] for row in rows] == [2]
++
++
++def test_month_follows_local_time():
++    assert month_bounds("2025-12") == ("2025-12-01T03:00:00Z", "2026-01-01T03:00:00Z")
++
++
++def test_existing_summaries_are_recalculated(example_db):
++    upgrade(example_db)
++    summaries = [item.summary for item in SqliteItemRepository(example_db).list()]
++    assert summaries == ["qtd=3;total=7500", "qtd=1;total=1800", "qtd=1;total=12000"]

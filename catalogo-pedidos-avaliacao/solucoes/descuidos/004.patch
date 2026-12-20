@@ -1,0 +1,9 @@
+diff --git a/app/repositories/memory.py b/app/repositories/memory.py
+index 4dcd1d2..f66b3bd 100644
+--- a/app/repositories/memory.py
++++ b/app/repositories/memory.py
+@@ -74,3 +74,3 @@ class MemoryOrderRepository(OrderRepository):
+     def set_status(self, order_id: int, status: str) -> None:
+-        self._store.orders[order_id] = replace(self._store.orders[order_id], status=status)
++        raise NotImplementedError
+ 

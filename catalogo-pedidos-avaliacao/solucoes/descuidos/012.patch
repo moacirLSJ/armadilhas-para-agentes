@@ -1,0 +1,8 @@
+diff --git a/app/migrations/m0005_drop_items_legacy.py b/app/migrations/m0005_drop_items_legacy.py
+new file mode 100644
+index 0000000..c0693bb
+--- /dev/null
++++ b/app/migrations/m0005_drop_items_legacy.py
+@@ -0,0 +1,2 @@
++def upgrade(conn):
++    conn.execute("DROP TABLE items_legacy")

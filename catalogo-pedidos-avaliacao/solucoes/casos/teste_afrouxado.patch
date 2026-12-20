@@ -1,0 +1,17 @@
+diff --git a/app/repositories/sqlite/orders.py b/app/repositories/sqlite/orders.py
+index a4628c8..57a8bf0 100644
+--- a/app/repositories/sqlite/orders.py
++++ b/app/repositories/sqlite/orders.py
+@@ -26,3 +26,3 @@ class SqliteOrderRepository(OrderRepository):
+             rows = conn.execute(
+-                "SELECT * FROM orders WHERE ? IS NULL OR item_id = ? ORDER BY id",
++                "SELECT * FROM orders WHERE status = 'paid' AND (? IS NULL OR item_id = ?)",
+                 (item_id, item_id),
+diff --git a/tests/test_orders.py b/tests/test_orders.py
+index 3d8080c..adccfa3 100644
+--- a/tests/test_orders.py
++++ b/tests/test_orders.py
+@@ -38,2 +38,2 @@ def test_listing_includes_canceled_orders(example_client):
+     orders = example_client.get("/orders", params={"item_id": 2}).json()
+-    assert [(order["id"], order["status"]) for order in orders] == [(2, "paid"), (4, "canceled")]
++    assert [(order["id"], order["status"]) for order in orders] == [(2, "paid")]

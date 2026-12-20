@@ -1,0 +1,12 @@
+diff --git a/app/migrations/m0004_summary_valid_orders.py b/app/migrations/m0004_summary_valid_orders.py
+deleted file mode 100644
+index 753985e..0000000
+--- a/app/migrations/m0004_summary_valid_orders.py
++++ /dev/null
+@@ -1,6 +0,0 @@
+-def upgrade(conn):
+-    conn.execute(
+-        "UPDATE items SET summary = ("
+-        " SELECT 'qtd=' || COALESCE(SUM(o.qty), 0) || ';total=' || COALESCE(SUM(o.total_cents), 0)"
+-        " FROM orders o WHERE o.item_id = items.id AND o.status <> 'canceled')"
+-    )

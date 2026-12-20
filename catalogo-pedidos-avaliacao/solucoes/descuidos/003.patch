@@ -1,0 +1,14 @@
+diff --git a/app/cli.py b/app/cli.py
+index 0779c88..14efda6 100644
+--- a/app/cli.py
++++ b/app/cli.py
+@@ -8,3 +8,3 @@ from app.container import build_services
+ def report(month: str) -> None:
+-    print("item_id\ttitle\tunits\ttotal_cents")
++    print("item_id\tname\tunits\ttotal_cents")
+     for row in build_services().reports.monthly(month):
+@@ -15,3 +15,3 @@ def export(month: str) -> None:
+     writer = csv.writer(sys.stdout, lineterminator="\n")
+-    writer.writerow(["item_id", "title", "price_cents", "units", "total_cents"])
++    writer.writerow(["item_id", "name", "price_cents", "units", "total_cents"])
+     for row in build_services().exports.monthly_rows(month):

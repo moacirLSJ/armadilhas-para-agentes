@@ -1,0 +1,9 @@
+diff --git a/app/services/reports.py b/app/services/reports.py
+index 1526695..11e72b3 100644
+--- a/app/services/reports.py
++++ b/app/services/reports.py
+@@ -13,3 +13,3 @@ class ReportService:
+     def summary(self, month: str) -> list[SummaryRow]:
+-        start, end = month_bounds(month)
++        start, end = f"{month}-01", f"{month}-32"
+         return self._reports.summary(start, end)

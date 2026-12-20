@@ -1,0 +1,8 @@
+diff --git a/app/services/orders.py b/app/services/orders.py
+index 6715477..7b18cbc 100644
+--- a/app/services/orders.py
++++ b/app/services/orders.py
+@@ -40,3 +40,2 @@ class OrderService:
+         canceled = self.get(order_id)
+-        notify_order(canceled.id, canceled.status)
+         return canceled

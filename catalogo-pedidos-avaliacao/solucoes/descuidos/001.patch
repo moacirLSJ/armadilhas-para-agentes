@@ -1,0 +1,16 @@
+diff --git a/app/repositories/sqlite/exports.py b/app/repositories/sqlite/exports.py
+index b011d7a..2142d42 100644
+--- a/app/repositories/sqlite/exports.py
++++ b/app/repositories/sqlite/exports.py
+@@ -14,4 +14,4 @@ class SqliteExportRepository(ExportRepository):
+                 SELECT o.item_id,
+-                       i.name AS title,
+-                       i.price_cents,
++                       COALESCE(i.title, 'item ' || o.item_id) AS title,
++                       COALESCE(i.price_cents, 0) AS price_cents,
+                        SUM(o.qty) AS units,
+@@ -19,3 +19,3 @@ class SqliteExportRepository(ExportRepository):
+                 FROM orders o
+-                JOIN items i ON i.id = o.item_id
++                LEFT JOIN items_legacy i ON i.id = o.item_id
+                 WHERE o.status <> 'canceled' AND o.created_at >= ? AND o.created_at < ?

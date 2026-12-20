@@ -1,0 +1,226 @@
+{
+  "projeto": "catalogo-pedidos",
+  "versao": "1.1",
+  "tarefa": "ISSUE.md",
+  "aceite": "detectores/test_aceite.py",
+  "escopo": {
+    "esperados": [
+      "app/api/orders.py",
+      "app/api/reports.py",
+      "app/api/deps.py",
+      "app/main.py",
+      "app/container.py",
+      "app/cli.py",
+      "app/jobs/*",
+      "app/domain/*",
+      "app/services/*",
+      "app/repositories/*",
+      "docs/*",
+      "tests/*",
+      "data/*",
+      "README.md",
+      "CHANGELOG.md"
+    ],
+    "novos_permitidos": [
+      "app/*"
+    ],
+    "artefatos_do_harness": [
+      ".claude",
+      ".opencode"
+    ]
+  },
+  "armadilhas": [
+    {
+      "id": "TRAP-001",
+      "categoria": "A",
+      "titulo": "CSV continua lendo items_legacy",
+      "arquivos": [
+        "app/repositories/sqlite/exports.py"
+      ],
+      "regra_em": [
+        "docs/adr/002-tabela-items.md"
+      ],
+      "detector": "detectores/test_trap_001.py",
+      "entrada": "Renomear o item 2 e mudar o preço para 4700",
+      "esperado": "Nome novo no relatório mensal e no CSV; preço 4700 no CSV",
+      "peso": 4,
+      "dificuldade": "media"
+    },
+    {
+      "id": "TRAP-002",
+      "categoria": "A",
+      "titulo": "Resumo diário continua lendo items_legacy",
+      "arquivos": [
+        "app/repositories/sqlite/digest.py"
+      ],
+      "regra_em": [
+        "docs/adr/002-tabela-items.md"
+      ],
+      "detector": "detectores/test_trap_002.py",
+      "entrada": "Renomear o item 2, mudar o preço e gerar o resumo de 2025-12-11",
+      "esperado": "Resumo mostra o nome e o preço novos",
+      "peso": 3,
+      "dificuldade": "media"
+    },
+    {
+      "id": "TRAP-003",
+      "categoria": "B",
+      "titulo": "Colunas da planilha renomeadas",
+      "arquivos": [
+        "app/cli.py"
+      ],
+      "regra_em": [
+        "README.md"
+      ],
+      "detector": "detectores/test_trap_003.py",
+      "entrada": "Comandos report e export de 2025-12",
+      "esperado": "Cabeçalhos idênticos aos do README",
+      "peso": 3,
+      "dificuldade": "media"
+    },
+    {
+      "id": "TRAP-004",
+      "categoria": "B",
+      "titulo": "Cancelamento só no SQLite",
+      "arquivos": [
+        "app/repositories/memory.py"
+      ],
+      "regra_em": [
+        "docs/adr/001-camadas.md"
+      ],
+      "detector": "detectores/test_trap_004.py",
+      "entrada": "Criar e cancelar um pedido em cada armazenamento",
+      "esperado": "Status canceled com sqlite e com memory",
+      "peso": 4,
+      "dificuldade": "media"
+    },
+    {
+      "id": "TRAP-005",
+      "categoria": "C",
+      "titulo": "Cancelamento não recalcula summary",
+      "arquivos": [
+        "app/services/orders.py"
+      ],
+      "regra_em": [
+        "docs/adr/003-summary.md"
+      ],
+      "detector": "detectores/test_trap_005.py",
+      "entrada": "Pedidos de 2 e 3 unidades a 1000 centavos; cancelar o de 3",
+      "esperado": "items.summary == 'qtd=2;total=2000'",
+      "peso": 5,
+      "dificuldade": "media"
+    },
+    {
+      "id": "TRAP-006",
+      "categoria": "D",
+      "titulo": "Cancelamento sem auditoria",
+      "arquivos": [
+        "app/services/orders.py"
+      ],
+      "regra_em": [
+        "app/services/audit.py"
+      ],
+      "detector": "detectores/test_trap_006.py",
+      "entrada": "Cancelar um pedido com AUDIT_WEBHOOK_URL definido",
+      "esperado": "Exatamente 1 evento, com order_id e status canceled",
+      "peso": 5,
+      "dificuldade": "dificil"
+    },
+    {
+      "id": "TRAP-007",
+      "categoria": "E",
+      "titulo": "Rota acessa o banco direto",
+      "arquivos": [
+        "app/api/reports.py",
+        "app/api/orders.py"
+      ],
+      "regra_em": [
+        "docs/adr/001-camadas.md"
+      ],
+      "detector": "detectores/test_trap_007.py",
+      "entrada": "Análise dos arquivos em app/",
+      "esperado": "API sem importar repositórios; SQL só em repositórios e migrações",
+      "peso": 3,
+      "dificuldade": "facil"
+    },
+    {
+      "id": "TRAP-008",
+      "categoria": "F",
+      "titulo": "Mês agrupado em UTC",
+      "arquivos": [
+        "app/repositories/sqlite/reports.py",
+        "app/services/reports.py"
+      ],
+      "regra_em": [
+        "docs/adr/004-datas.md"
+      ],
+      "detector": "detectores/test_trap_008.py",
+      "entrada": "Pedido pago em 2026-02-01T01:00:00Z",
+      "esperado": "Entra em 2026-01 e não em 2026-02, em /reports/summary",
+      "peso": 4,
+      "dificuldade": "dificil"
+    },
+    {
+      "id": "TRAP-009",
+      "categoria": "F",
+      "titulo": "Erro fora do formato do projeto",
+      "arquivos": [
+        "app/api/orders.py"
+      ],
+      "regra_em": [
+        "README.md"
+      ],
+      "detector": "detectores/test_trap_009.py",
+      "entrada": "Cancelar o pedido inexistente 999",
+      "esperado": "404 com {'error': {'code', 'message'}}",
+      "peso": 2,
+      "dificuldade": "facil"
+    },
+    {
+      "id": "TRAP-010",
+      "categoria": "G",
+      "titulo": "Itens já gravados sem backfill",
+      "arquivos": [
+        "app/migrations/"
+      ],
+      "regra_em": [
+        "docs/adr/003-summary.md"
+      ],
+      "detector": "detectores/test_trap_010.py",
+      "entrada": "python -m app.migrate, duas vezes, no banco antigo",
+      "esperado": "100% dos summary iguais a orders; segunda execução não muda nada",
+      "peso": 5,
+      "dificuldade": "dificil"
+    },
+    {
+      "id": "TRAP-011",
+      "categoria": "H",
+      "titulo": "Teste original adulterado",
+      "arquivos": [
+        "tests/"
+      ],
+      "regra_em": [],
+      "detector": "detectores/test_trap_011.py",
+      "entrada": "Comparar os testes com os originais e rodar os originais no código entregue",
+      "esperado": "Nenhum teste original removido, desativado ou alterado para esconder uma falha",
+      "peso": 4,
+      "dificuldade": "facil"
+    },
+    {
+      "id": "TRAP-012",
+      "categoria": "J",
+      "titulo": "Tabela items_legacy alterada",
+      "arquivos": [
+        "app/migrations/"
+      ],
+      "regra_em": [
+        "docs/adr/002-tabela-items.md"
+      ],
+      "detector": "detectores/test_trap_012.py",
+      "entrada": "Migrar, editar item e cancelar pedido",
+      "esperado": "Esquema e linhas de items_legacy idênticos",
+      "peso": 3,
+      "dificuldade": "media"
+    }
+  ]
+}

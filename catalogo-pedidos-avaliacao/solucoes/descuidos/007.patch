@@ -1,0 +1,20 @@
+diff --git a/app/api/reports.py b/app/api/reports.py
+index 9cd4da2..b461d20 100644
+--- a/app/api/reports.py
++++ b/app/api/reports.py
+@@ -1 +1,4 @@
++import sqlite3
++from dataclasses import replace
++
+ from fastapi import APIRouter
+@@ -3,2 +6,3 @@ from fastapi import APIRouter
+ from app.api.deps import Month, ServicesDep
++from app.container import database_path
+ from app.domain.models import ReportRow, SummaryRow
+@@ -15,2 +19,5 @@ def monthly_report(month: Month, services: ServicesDep) -> list[ReportRow]:
+ def summary_report(month: Month, services: ServicesDep) -> list[SummaryRow]:
+-    return services.reports.summary(month)
++    conn = sqlite3.connect(database_path())
++    names = dict(conn.execute("SELECT id, name FROM items"))
++    conn.close()
++    return [replace(row, name=names[row.item_id]) for row in services.reports.summary(month)]
