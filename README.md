@@ -11,6 +11,20 @@ O repositório traz um exemplo completo, com 12 armadilhas, e um guia para você
 > com ele. Use o exemplo para entender o método. Para medir o seu agente de verdade, [crie suas armadilhas](GUIA.md) e não
 > publique o gabarito.
 
+## Por onde começar
+
+| Você quer | Vá para | Tempo |
+|---|---|---|
+| Ver o método funcionando | [Veja funcionando](#veja-funcionando) | 1 minuto |
+| Rodar o seu agente no exemplo | [Teste o seu agente](#teste-o-seu-agente) | De 10 a 30 minutos por rodada |
+| Criar uma armadilha para aprender | [Guia, parte 1](GUIA.md#parte-1-a-13ª-armadilha) | Cerca de 30 minutos |
+| Medir o seu agente no seu projeto | [Guia, parte 2](GUIA.md#parte-2-no-seu-projeto) | De algumas horas a um dia |
+
+Os tempos são estimativas. O último é o mais longo porque você precisa resolver a issue sozinho, como solução de referência, e
+escrever detectores que aceitem soluções diferentes da sua.
+
+Travou em algum passo? [Abra uma issue](https://github.com/moacirLSJ/armadilhas-para-agentes/issues) contando onde.
+
 ## Veja funcionando
 
 Você precisa de Linux, Python 3.11+, `git` e [`uv`](https://docs.astral.sh/uv/).
@@ -19,7 +33,8 @@ Você precisa de Linux, Python 3.11+, `git` e [`uv`](https://docs.astral.sh/uv/)
 python3 catalogo-pedidos-avaliacao/validar.py
 ```
 
-O comando avalia uma solução correta, que tira 100, e depois a mesma solução com um erro plantado por vez:
+Em menos de um minuto, o comando avalia uma solução correta, que tira 100, e depois a mesma solução com um erro plantado por
+vez:
 
 ```text
 OK    referencia      nota=100.0 verify=verde    aceite=ok     ativadas=-
@@ -84,11 +99,20 @@ issue (no máximo 10). Três falhas limitam a nota:
 
 Os pesos são uma escolha minha. Por isso, a lista de armadilhas ativadas importa mais que o número.
 
+## Usando um agente para ajudar
+
+Agentes de código podem ajudar a rodar o exemplo e a criar armadilhas. As instruções para eles estão em
+[AGENTS.md](AGENTS.md), que o Claude Code lê pelo [CLAUDE.md](CLAUDE.md).
+
+Um agente aberto **nesta pasta** não pode ser o agente avaliado, porque o gabarito está ao lado. Para avaliar um agente, siga
+[Teste o seu agente](#teste-o-seu-agente).
+
 ## O que tem aqui
 
 | Caminho | Conteúdo |
 |---|---|
 | [GUIA.md](GUIA.md) | Como criar suas armadilhas |
+| [AGENTS.md](AGENTS.md) | Instruções para agentes que ajudam neste repositório |
 | `catalogo-pedidos` | Projeto que o agente recebe |
 | `catalogo-pedidos.bundle` | O mesmo projeto com histórico git, usado para criar a cópia do agente |
 | [catalogo-pedidos-avaliacao](catalogo-pedidos-avaliacao/README.md) | Issue, gabarito, detectores e scripts |
